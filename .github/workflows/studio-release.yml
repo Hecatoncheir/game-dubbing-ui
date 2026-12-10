@@ -119,7 +119,7 @@ jobs:
         shell: bash
         run: |
           app=build/macos/Build/Products/Release/game_dubbing_studio.app
-          lipo -verify_arch arm64 "$app/Contents/MacOS/game_dubbing_studio"
+          lipo "$app/Contents/MacOS/game_dubbing_studio" -verify_arch arm64
           [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" == "$STUDIO_VERSION" ]]
           codesign --verify --deep --strict "$app"
           stage="$(mktemp -d)"
