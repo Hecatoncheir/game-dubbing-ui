@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'app_updates.dart';
 import 'audio.dart';
 import 'cli.dart';
 import 'editor.dart';
@@ -456,10 +457,12 @@ class _HomeState extends State<Home> {
             ),
           ),
           IconButton(
-            tooltip: 'Версия и обновления CLI',
+            tooltip: 'Версии и обновления',
             onPressed: () => showCliSettings(context, studio),
             icon: Badge(
-              isLabelVisible: studio.canInstall,
+              isLabelVisible:
+                  studio.canInstall ||
+                  studio.appUpdates?.phase == AppUpdatePhase.ready,
               smallSize: 7,
               child: const Icon(Icons.system_update_alt, size: 19),
             ),

@@ -31,17 +31,14 @@ class ReleaseAsset {
 
   static final _digestPattern = RegExp(r'^sha256:[0-9a-f]{64}$');
 
-  factory ReleaseAsset.fromJson(Json json, String tag) {
+  factory ReleaseAsset.fromJson(
+    Json json,
+    String tag, {
+    String repository = releaseRepository,
+  }) {
     final name = string(json['name']);
     final uri = Uri.tryParse(string(json['browser_download_url']));
-    final expected = [
-      'Hecatoncheir',
-      'game-dubbing',
-      'releases',
-      'download',
-      tag,
-      name,
-    ].join('/');
+    final expected = [repository, 'releases', 'download', tag, name].join('/');
     final digest = string(json['digest']);
     final size = integer(json['size']);
     if (uri == null ||
@@ -98,30 +95,14 @@ class Releases {
     if (binary == null) {
       throw const CliError('GitHub не публикует CLI для этой архитектуры');
     }
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      final request = await client.getUrl(releaseSource);
-      request.headers.set('Accept', 'application/vnd.github+json');
-      request.headers.set('User-Agent', 'Game-Dubbing-Studio');
-      final reply = await request.close().timeout(const Duration(seconds: 12));
-      if (reply.statusCode != 200) {
-        throw CliError('GitHub вернул HTTP ${reply.statusCode}');
-      }
-      final body = await reply
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(seconds: 12));
-      return Release.fromJson(jsonDecode(body) as Json, binary);
-    } finally {
-      client.close(force: true);
-    }
+    return Release.fromJson(await fetchRelease(releaseSource), binary);
   }
 
   Future<Directory> download(Release release) async {
     await root.create(recursive: true);
     final stage = await root.createTemp('.download-');
     try {
-      await _downloadAsset(
+      await downloadReleaseAsset(
         release.binary,
         File(p.join(stage.path, executableName)),
       );
@@ -137,59 +118,16 @@ class Releases {
       if (release.recipes.isNotEmpty) {
         final prepare = await Directory(p.join(stage.path, 'prepare')).create();
         for (final recipe in release.recipes) {
-          await _downloadAsset(recipe, File(p.join(prepare.path, recipe.name)));
+          await downloadReleaseAsset(
+            recipe,
+            File(p.join(prepare.path, recipe.name)),
+          );
         }
       }
       return stage;
     } catch (_) {
       await stage.delete(recursive: true);
       rethrow;
-    }
-  }
-
-  Future<void> _downloadAsset(ReleaseAsset asset, File file) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 12);
-    try {
-      var uri = asset.uri;
-      for (var i = 0; i < 5; i++) {
-        final request = await client.getUrl(uri);
-        request.followRedirects = false;
-        final response = await request.close().timeout(
-          const Duration(seconds: 25),
-        );
-        if (response.statusCode == 200) {
-          await writeVerifiedAsset(asset, response, file).timeout(
-            const Duration(minutes: 4),
-            onTimeout: () {
-              client.close(force: true);
-              throw CliError('Истекло время загрузки ${asset.name}');
-            },
-          );
-          return;
-        }
-        final location = response.headers.value(HttpHeaders.locationHeader);
-        if (!response.isRedirect || location == null) {
-          throw CliError(
-            'Файл ${asset.name}: GitHub вернул HTTP ${response.statusCode}',
-          );
-        }
-        await response.drain<void>().timeout(const Duration(seconds: 10));
-        uri = uri.resolve(location);
-        if (uri.scheme != 'https' ||
-            uri.hasPort ||
-            uri.userInfo.isNotEmpty ||
-            !{
-              'github.com',
-              'release-assets.githubusercontent.com',
-              'objects.githubusercontent.com',
-            }.contains(uri.host)) {
-          throw CliError('Неожиданный адрес загрузки ${asset.name}');
-        }
-      }
-      throw CliError('Слишком много перенаправлений для ${asset.name}');
-    } finally {
-      client.close(force: true);
     }
   }
 
@@ -206,6 +144,71 @@ class Releases {
       (a, b) => compareVersions(p.basename(b.path), p.basename(a.path)),
     );
     return found.map((dir) => p.join(dir.path, executableName)).toList();
+  }
+}
+
+Future<Json> fetchRelease(Uri source) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    final request = await client.getUrl(source);
+    request.headers.set('Accept', 'application/vnd.github+json');
+    request.headers.set('User-Agent', 'Game-Dubbing-Studio');
+    final reply = await request.close().timeout(const Duration(seconds: 12));
+    if (reply.statusCode != 200) {
+      throw CliError('GitHub вернул HTTP ${reply.statusCode}');
+    }
+    final body = await reply
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 12));
+    return jsonDecode(body) as Json;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<void> downloadReleaseAsset(ReleaseAsset asset, File file) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+  try {
+    var uri = asset.uri;
+    for (var i = 0; i < 5; i++) {
+      final request = await client.getUrl(uri);
+      request.followRedirects = false;
+      final response = await request.close().timeout(
+        const Duration(seconds: 25),
+      );
+      if (response.statusCode == 200) {
+        await writeVerifiedAsset(asset, response, file).timeout(
+          const Duration(minutes: 4),
+          onTimeout: () {
+            client.close(force: true);
+            throw CliError('Истекло время загрузки ${asset.name}');
+          },
+        );
+        return;
+      }
+      final location = response.headers.value(HttpHeaders.locationHeader);
+      if (!response.isRedirect || location == null) {
+        throw CliError(
+          'Файл ${asset.name}: GitHub вернул HTTP ${response.statusCode}',
+        );
+      }
+      await response.drain<void>().timeout(const Duration(seconds: 10));
+      uri = uri.resolve(location);
+      if (uri.scheme != 'https' ||
+          uri.hasPort ||
+          uri.userInfo.isNotEmpty ||
+          !{
+            'github.com',
+            'release-assets.githubusercontent.com',
+            'objects.githubusercontent.com',
+          }.contains(uri.host)) {
+        throw CliError('Неожиданный адрес загрузки ${asset.name}');
+      }
+    }
+    throw CliError('Слишком много перенаправлений для ${asset.name}');
+  } finally {
+    client.close(force: true);
   }
 }
 

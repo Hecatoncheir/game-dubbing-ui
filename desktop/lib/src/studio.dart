@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'app_updates.dart';
 import 'cli.dart';
 import 'releases.dart';
 
@@ -18,6 +19,7 @@ class Studio extends ChangeNotifier {
   final Releases Function(Directory)? releaseClient;
   late final Directory support;
   late final Releases _releases;
+  AppUpdates? appUpdates;
   CliSession? _session;
   Release? _candidate;
   bool _closed = false;
@@ -46,6 +48,11 @@ class Studio extends ChangeNotifier {
     try {
       support = supportDirectory ?? await getApplicationSupportDirectory();
       await support.create(recursive: true);
+      final updates = AppUpdates(
+        Directory(p.join(support.path, 'app-updates')),
+      );
+      appUpdates = updates..addListener(_notify);
+      unawaited(updates.start());
       final cliDirectory = Directory(p.join(support.path, 'cli'));
       _releases = releaseClient?.call(cliDirectory) ?? Releases(cliDirectory);
       final prefs = await _readSettings();
@@ -314,6 +321,7 @@ class Studio extends ChangeNotifier {
 
   Future<void> shutdown() async {
     _closed = true;
+    appUpdates?.stop();
     await _session?.close();
   }
 }

@@ -1,7 +1,7 @@
 name: game_dubbing_studio
 description: Студия озвучки игр для настольных систем.
 publish_to: none
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.14.0

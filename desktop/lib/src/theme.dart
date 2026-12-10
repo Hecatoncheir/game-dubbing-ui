@@ -241,14 +241,13 @@ class Panel extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   @override
-  Widget build(BuildContext context) => Container(
-    padding: padding,
-    decoration: BoxDecoration(
-      color: panel,
+  Widget build(BuildContext context) => Material(
+    color: panel,
+    shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(9),
-      border: Border.all(color: border),
+      side: const BorderSide(color: border),
     ),
-    child: child,
+    child: Padding(padding: padding.add(const EdgeInsets.all(1)), child: child),
   );
 }
 

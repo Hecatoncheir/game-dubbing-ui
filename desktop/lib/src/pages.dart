@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'app_updates.dart';
 import 'audio.dart';
 import 'cli.dart';
 import 'editor.dart';
@@ -32,13 +33,18 @@ Future<void> showCliSettings(BuildContext context, Studio studio) => showDialog(
   builder: (context) => ListenableBuilder(
     listenable: studio,
     builder: (context, _) => AlertDialog(
-      title: const Text('Game Dubbing CLI'),
+      title: const Text('Версии и обновления'),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (studio.appUpdates case final updates?) ...[
+                _StudioUpdates(updates),
+                const Divider(height: 25),
+              ],
+              const Text('Game Dubbing CLI'),
               if (studio.connected)
                 Text(
                   'Подключён · ${studio.version ?? 'локальная сборка'}',
@@ -147,6 +153,64 @@ Future<void> showCliSettings(BuildContext context, Studio studio) => showDialog(
     ),
   ),
 );
+
+class _StudioUpdates extends StatelessWidget {
+  const _StudioUpdates(this.updates);
+  final AppUpdates updates;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = switch (updates.phase) {
+      AppUpdatePhase.unavailable =>
+        studioVersion.isEmpty
+            ? 'Автообновление доступно в установщиках с GitHub'
+            : 'Автообновление недоступно для этого места установки или архитектуры',
+      AppUpdatePhase.idle => 'Студия проверяет релизы автоматически',
+      AppUpdatePhase.checking => 'Проверяем релизы студии…',
+      AppUpdatePhase.current => 'Установлена актуальная версия студии',
+      AppUpdatePhase.downloading =>
+        'Скачиваем и проверяем ${updates.nextVersion}…',
+      AppUpdatePhase.ready =>
+        'Версия ${updates.nextVersion} установится после закрытия студии',
+      AppUpdatePhase.error =>
+        updates.error ?? 'Не удалось проверить релизы студии',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Студия озвучки · ${studioVersion.isEmpty ? 'локальная сборка' : studioVersion}',
+        ),
+        const SizedBox(height: 4),
+        Text(
+          status,
+          style: TextStyle(
+            color: switch (updates.phase) {
+              AppUpdatePhase.error => red,
+              AppUpdatePhase.current => aqua,
+              AppUpdatePhase.ready => orange,
+              _ => muted,
+            },
+          ),
+        ),
+        if (updates.installError case final error?)
+          Text(error, style: const TextStyle(color: red)),
+        if (updates.busy) ...[
+          const SizedBox(height: 9),
+          const LinearProgressIndicator(),
+        ],
+        if (updates.phase != AppUpdatePhase.unavailable &&
+            updates.phase != AppUpdatePhase.ready) ...[
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: updates.canCheck ? updates.check : null,
+            child: const Text('Проверить обновления студии'),
+          ),
+        ],
+      ],
+    );
+  }
+}
 
 Future<void> _guard(
   BuildContext context,

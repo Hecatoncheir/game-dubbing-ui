@@ -38,6 +38,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
       - name: Определить версию комплекта
         shell: bash
         env:
@@ -98,7 +102,8 @@ jobs:
           log=()
           if [[ "$STUDIO_PLATFORM" == windows ]]; then log=(--verbose); fi
           flutter build "$STUDIO_PLATFORM" --release --no-pub \
-            --build-name="$STUDIO_VERSION" --build-number="$GITHUB_RUN_NUMBER" "${log[@]}"
+            --build-name="$STUDIO_VERSION" --build-number="$GITHUB_RUN_NUMBER" \
+            --dart-define="STUDIO_RELEASE_VERSION=v$STUDIO_VERSION" "${log[@]}"
 
       - name: Создать и проверить Linux .run
         if: matrix.platform == 'linux'
@@ -106,13 +111,19 @@ jobs:
         run: |
           bundle=build/linux/x64/release/bundle
           file "$bundle/game_dubbing_studio" | grep 'ELF 64-bit.*x86-64'
+          CGO_ENABLED=0 go build -trimpath -o "$bundle/studio-updater" ../cmd/studio-updater
+          printf 'v%s\n' "$STUDIO_VERSION" > "$bundle/studio-release.txt"
           bash packaging/pack-linux.sh "$bundle" "dist/$STUDIO_ASSET"
           "dist/$STUDIO_ASSET" --check
           smoke="$(mktemp -d)"
           trap 'rm -rf -- "$smoke"' EXIT
           XDG_DATA_HOME="$smoke" "dist/$STUDIO_ASSET"
           test -x "$smoke/game-dubbing-studio/current/game_dubbing_studio"
+          test -x "$smoke/game-dubbing-studio/current/studio-updater"
           desktop-file-validate "$smoke/applications/io.github.hecatoncheir.game_dubbing_studio.desktop"
+          XDG_DATA_HOME="$smoke" STUDIO_TEST_ASSET="$PWD/dist/$STUDIO_ASSET" \
+            STUDIO_TEST_TARGET="$smoke/game-dubbing-studio/current" \
+            go test -count=1 ../cmd/studio-updater
 
       - name: Создать и проверить macOS .dmg
         if: matrix.platform == 'macos'
@@ -121,14 +132,29 @@ jobs:
           app=build/macos/Build/Products/Release/game_dubbing_studio.app
           lipo "$app/Contents/MacOS/game_dubbing_studio" -verify_arch arm64
           [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" == "$STUDIO_VERSION" ]]
-          codesign --verify --deep --strict "$app"
           stage="$(mktemp -d)"
           trap 'rm -rf -- "$stage"' EXIT
-          ditto "$app" "$stage/Game Dubbing Studio.app"
-          ln -s /Applications "$stage/Applications"
+          mkdir -p "$app/Contents/Helpers" "$stage/image"
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOARCH="$arch" go build -trimpath -o "$stage/updater-$arch" ../cmd/studio-updater
+          done
+          helper="$app/Contents/Helpers/studio-updater"
+          lipo -create "$stage/updater-amd64" "$stage/updater-arm64" -output "$helper"
+          chmod 755 "$helper"
+          printf 'v%s\n' "$STUDIO_VERSION" > "$app/Contents/Resources/studio-release.txt"
+          codesign --force --sign - "$helper"
+          codesign --force --sign - --preserve-metadata=entitlements,flags "$app"
+          codesign --verify --deep --strict "$app"
+          ditto "$app" "$stage/image/Game Dubbing Studio.app"
+          ln -s /Applications "$stage/image/Applications"
           mkdir -p dist
-          hdiutil create -quiet -volname 'Game Dubbing Studio' -srcfolder "$stage" -format UDZO "dist/$STUDIO_ASSET"
+          hdiutil create -quiet -volname 'Game Dubbing Studio' -srcfolder "$stage/image" -format UDZO "dist/$STUDIO_ASSET"
           hdiutil verify "dist/$STUDIO_ASSET"
+          prior="$stage/Студия до обновления.app"
+          ditto "$app" "$prior"
+          STUDIO_TEST_ASSET="$PWD/dist/$STUDIO_ASSET" STUDIO_TEST_TARGET="$prior" \
+            go test -count=1 ../cmd/studio-updater
+          codesign --verify --deep --strict "$prior"
 
       - name: Создать и проверить Windows .exe
         if: matrix.platform == 'windows'
@@ -139,6 +165,10 @@ jobs:
           $bundle = (Resolve-Path 'build/windows/x64/runner/Release').Path
           $appVersion = (Get-Item (Join-Path $bundle 'game_dubbing_studio.exe')).VersionInfo.ProductVersion
           if ($appVersion -notlike "$env:STUDIO_VERSION*") { throw "Неверная версия: $appVersion" }
+          $env:CGO_ENABLED = '0'
+          go build -trimpath -ldflags '-H=windowsgui' -o (Join-Path $bundle 'studio-updater.exe') ../cmd/studio-updater
+          if ($LASTEXITCODE -ne 0) { throw 'Не удалось собрать программу обновления' }
+          Set-Content -LiteralPath (Join-Path $bundle 'studio-release.txt') -Value "v$env:STUDIO_VERSION" -Encoding ascii
           $dist = (New-Item -ItemType Directory -Force 'dist').FullName
           $name = [IO.Path]::GetFileNameWithoutExtension($env:STUDIO_ASSET)
           & $iscc "/DStudioVersion=$env:STUDIO_VERSION" "/DBundleDir=$bundle" "/DDistDir=$dist" "/DAssetName=$name" 'packaging/studio.iss'
@@ -147,9 +177,13 @@ jobs:
           $installer = Join-Path $dist $env:STUDIO_ASSET
           $result = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$target`"") -PassThru -Wait
           if ($result.ExitCode -ne 0) { throw "Ошибка тестовой установки: $($result.ExitCode)" }
-          foreach ($file in @('game_dubbing_studio.exe', 'flutter_windows.dll', 'vcruntime140.dll', 'data\flutter_assets\AssetManifest.bin')) {
+          foreach ($file in @('game_dubbing_studio.exe', 'studio-updater.exe', 'studio-release.txt', 'flutter_windows.dll', 'vcruntime140.dll', 'data\flutter_assets\AssetManifest.bin')) {
             if (!(Test-Path (Join-Path $target $file))) { throw "Нет файла $file" }
           }
+          $env:STUDIO_TEST_ASSET = $installer
+          $env:STUDIO_TEST_TARGET = $target
+          go test -count=1 ../cmd/studio-updater
+          if ($LASTEXITCODE -ne 0) { throw 'Не удалось обновить тестовую установку' }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
         with:
