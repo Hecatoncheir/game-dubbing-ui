@@ -59,7 +59,7 @@ export async function call(name, args = {}, signal) {
 export const engines = [
   ["omnivoice", "OmniVoice"], ["fish-s2-pro", "Fish Audio S2 Pro"], ["spero-1", "Spero-1"],
   ["voxcpm2", "VoxCPM2"], ["cosyvoice3", "CosyVoice 3"], ["qwen3-tts", "Qwen3-TTS"],
-  ["silero", "Silero + OpenVoice V2"],
+  ["silero", "Silero + OpenVoice V2"], ["mms-tts-rus", "MMS-TTS · русский"], ["piper", "Piper · русские голоса"],
 ];
 export const engineLabel = (id) => engines.find(([key]) => key === id)?.[1] ?? id;
 export const engineOptions = (selected) => options(engines, selected);

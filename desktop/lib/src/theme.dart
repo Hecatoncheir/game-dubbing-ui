@@ -21,7 +21,20 @@ const engines = {
   'cosyvoice3': 'CosyVoice 3',
   'qwen3-tts': 'Qwen3-TTS',
   'silero': 'Silero + OpenVoice V2',
+  'mms-tts-rus': 'MMS-TTS · русский',
+  'piper': 'Piper · русские голоса',
 };
+
+const presetVoiceEngines = {'mms-tts-rus', 'piper'};
+const piperVoices = {
+  'denis': 'Денис',
+  'dmitri': 'Дмитрий',
+  'irina': 'Ирина',
+  'ruslan': 'Руслан',
+};
+
+bool supportsLoRA(String engine) =>
+    engine != 'silero' && !presetVoiceEngines.contains(engine);
 
 const devices = {
   '': 'По умолчанию',

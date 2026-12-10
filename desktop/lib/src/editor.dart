@@ -119,7 +119,7 @@ class _LineEditorState extends State<LineEditor> {
   }
 
   Future<void> _record(List<String> choices) async {
-    final value = text.text.replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
+    final value = _editedText;
     if (value.isEmpty) {
       notice(context, 'Введите текст дубля');
       return;
@@ -228,14 +228,30 @@ class _LineEditorState extends State<LineEditor> {
   }
 
   Future<void> _choose(String take, String revision) async {
+    final propagate =
+        widget.studio.canSaveDubText && take != 'original' && take != 'current';
+    await _saveLine('select_take', {
+      ...args,
+      'take': take,
+      'revision': revision,
+      if (propagate) 'propagate': true,
+    }, take == 'original' ? 'Оригинал восстановлен' : 'Дубль сохранён');
+  }
+
+  String get _editedText =>
+      text.text.replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
+
+  Future<void> _saveText() => _saveLine('save_dub_text', {
+    ...args,
+    'text': _editedText,
+    'revision': string(line?['revision']),
+  }, 'Текст сохранён');
+
+  Future<void> _saveLine(String method, Json parameters, String message) async {
     if (busy || activeJob(job)) return;
     setState(() => busy = true);
     try {
-      await widget.studio.call('select_take', {
-        ...args,
-        'take': take,
-        'revision': revision,
-      });
+      final result = await widget.studio.call(method, parameters);
       if (!mounted) return;
       widget.deck.stop();
       widget.saveDraft(null);
@@ -245,9 +261,10 @@ class _LineEditorState extends State<LineEditor> {
       await _load(resetDraft: true);
       if (!mounted) return;
       widget.changed();
+      final updated = (result['updated_ids'] as List?)?.length ?? 0;
       notice(
         context,
-        take == 'original' ? 'Оригинал восстановлен' : 'Дубль сохранён',
+        updated > 1 ? '$message · обновлено реплик: $updated' : message,
       );
     } catch (e) {
       if (mounted) notice(context, e);
@@ -448,6 +465,13 @@ class _LineEditorState extends State<LineEditor> {
                 onPressed: nowBusy ? null : _compare,
                 child: const Text('Сравнить движки'),
               ),
+              if (widget.studio.canSaveDubText &&
+                  dirty &&
+                  _editedText != string(texts['prepared']))
+                OutlinedButton(
+                  onPressed: nowBusy || _editedText.isEmpty ? null : _saveText,
+                  child: const Text('Сохранить текст'),
+                ),
             ],
           ),
           if (official.isNotEmpty && official != texts['prepared'])

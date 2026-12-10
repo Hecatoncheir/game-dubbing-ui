@@ -59,10 +59,12 @@ class CliSession {
   final String path;
   final Process _process;
   final _pending = <int, Completer<Json>>{};
+  final _toolNames = <String>{};
   final _terminated = Completer<void>();
   int _next = 0;
   bool _closing = false;
   String? version;
+  bool supportsTool(String name) => _toolNames.contains(name);
 
   static Future<CliSession> connect(String path, String games) async {
     final absolute = p.absolute(path);
@@ -94,14 +96,15 @@ class CliSession {
   }
 
   Future<void> _checkTools() async {
-    final found = <String>{};
     String? cursor;
     do {
       final page = await _request('tools/list', {'cursor': ?cursor});
-      found.addAll(rows(page['tools']).map((item) => string(item['name'])));
+      _toolNames.addAll(
+        rows(page['tools']).map((item) => string(item['name'])),
+      );
       cursor = page['nextCursor'] as String?;
     } while (cursor != null);
-    final missing = requiredTools.difference(found);
+    final missing = requiredTools.difference(_toolNames);
     if (missing.isNotEmpty) {
       throw CliError(
         'CLI не поддерживает API студии (например, ${missing.first})',

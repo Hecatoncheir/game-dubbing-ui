@@ -323,6 +323,8 @@ class _BuildDialogState extends State<_BuildDialog> {
               values: {
                 for (final item in stages.entries)
                   if (item.key != 'compare' &&
+                      (supportsLoRA(engine) ||
+                          (item.key != 'lora' && item.key != 'lora-upgrade')) &&
                       (item.key != 'subtitles' ||
                           widget.profile['subtitles'] == true) &&
                       (all
@@ -347,6 +349,11 @@ class _BuildDialogState extends State<_BuildDialog> {
                         : (value) => setState(() {
                             engine = value;
                             estimate = null;
+                            if (!supportsLoRA(engine) &&
+                                (stage == 'lora' || stage == 'lora-upgrade')) {
+                              stage = 'build';
+                              character = '';
+                            }
                           }),
                   ),
                 ),
@@ -838,11 +845,13 @@ class _EnginesState extends State<_Engines> {
                   onChanged: (value) => update(() => files = value ?? false),
                   title: const Text('Веса и окружения'),
                 ),
-                CheckboxListTile(
-                  value: adapters,
-                  onChanged: (value) => update(() => adapters = value ?? false),
-                  title: const Text('LoRA во всех профилях'),
-                ),
+                if (supportsLoRA(id))
+                  CheckboxListTile(
+                    value: adapters,
+                    onChanged: (value) =>
+                        update(() => adapters = value ?? false),
+                    title: const Text('LoRA во всех профилях'),
+                  ),
               ],
             ),
           ),
@@ -996,7 +1005,9 @@ class _EnginesState extends State<_Engines> {
                                 string(item['name']),
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
-                              mono('LoRA: ${item['lora']}'),
+                              if (item['lora_supported'] != false &&
+                                  supportsLoRA(string(item['id'])))
+                                mono('LoRA: ${item['lora']}'),
                               if (item['error'] != null)
                                 Text(
                                   string(item['error']),
@@ -1353,6 +1364,7 @@ class _SingleWav extends StatefulWidget {
 class _SingleWavState extends State<_SingleWav> {
   String? input, previous, output;
   String text = '', english = '', intonation = '';
+  String piperVoice = 'dmitri';
   late String engine = widget.studio.engine, device = widget.studio.device;
   bool busy = false;
 
@@ -1398,6 +1410,7 @@ class _SingleWavState extends State<_SingleWav> {
         device: device,
         previous: previous,
         intonation: intonation,
+        piperVoice: piperVoice,
       );
       if (mounted) setState(() => output = location.path);
     });
@@ -1437,6 +1450,15 @@ class _SingleWavState extends State<_SingleWav> {
               values: engines,
               changed: (value) => setState(() => engine = value),
             ),
+            if (engine == 'piper')
+              StudioSelect(
+                label: 'Голос Piper',
+                value: piperVoice,
+                values: piperVoices,
+                changed: busy
+                    ? null
+                    : (value) => setState(() => piperVoice = value),
+              ),
             StudioSelect(
               label: 'Устройство',
               value: device,

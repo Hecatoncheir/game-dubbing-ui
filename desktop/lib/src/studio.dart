@@ -46,6 +46,7 @@ class Studio extends ChangeNotifier {
   UpdatePhase update = UpdatePhase.idle;
 
   bool get connected => _session != null;
+  bool get canSaveDubText => _session?.supportsTool('save_dub_text') ?? false;
   String? get version => _session?.version;
   String? get executable => _session?.path;
   bool get busy =>
@@ -344,6 +345,7 @@ class Studio extends ChangeNotifier {
     String english = '',
     String? previous,
     String intonation = '',
+    String piperVoice = '',
   }) async {
     final active = _session;
     if (active == null) throw const CliError('Подключите CLI');
@@ -357,6 +359,8 @@ class Studio extends ChangeNotifier {
         '--text=$text',
         if (english.isNotEmpty) '--english=$english',
         if (previous != null) '--previous=$previous',
+        if (engine == 'piper' && piperVoice.isNotEmpty)
+          '--piper-voice=$piperVoice',
         if (intonation.isNotEmpty) '--$intonation',
       ], workingDirectory: p.dirname(active.path)),
     );

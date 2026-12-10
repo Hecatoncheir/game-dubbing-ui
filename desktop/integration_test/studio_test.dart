@@ -68,13 +68,19 @@ class TestRelease extends Releases {
 Future<void> pick(WidgetTester tester, String title, String option) async {
   await tester.tap(find.text(title).hitTestable());
   await tester.pumpAndSettle();
-  final choice = find
-      .descendant(
-        of: find.byType(DropdownMenuItem<String>),
-        matching: find.text(option),
-      )
-      .hitTestable();
-  await tester.tap(choice.last);
+  final choice = find.descendant(
+    of: find.byType(DropdownMenuItem<String>),
+    matching: find.text(option),
+  );
+  if (choice.hitTestable().evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      choice,
+      60,
+      scrollable: find.byType(Scrollable).hitTestable().last,
+    );
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(choice.hitTestable().last);
   await tester.pumpAndSettle();
 }
 
@@ -140,6 +146,73 @@ package:
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('сохранение текста обновляет совпадающую реплику персонажа', (
+    tester,
+  ) async {
+    final temp = await Directory.systemTemp.createTemp('studio-linked-dubs-');
+    final studio = Studio(
+      ['--cli=$cli', '--games=${p.join(temp.path, 'Games')}'],
+      supportDirectory: Directory(p.join(temp.path, 'settings')),
+      releaseClient: (dir) => TestRelease(dir, () => cli, () => 'v0.39.2'),
+    );
+    addTearDown(() async {
+      await studio.shutdown();
+      await temp.delete(recursive: true);
+    });
+    await fixture(temp);
+    final profile = p.join(temp.path, 'Games', 'Example');
+    final spec = File(p.join(profile, 'spec.yaml'));
+    await spec.writeAsString(
+      (await spec.readAsString()).replaceFirst(
+        'character: ida',
+        'character: robert',
+      ),
+    );
+    final duplicate = File(
+      p.join(profile, 'translate_text_for_dub', 'episode-02', 'two.txt'),
+    );
+    await duplicate.writeAsString('Собер+итесь.');
+    await studio.start();
+    if (!studio.canSaveDubText) {
+      markTestSkipped(
+        'Для сохранения текста нужен CLI с методом save_dub_text',
+      );
+      return;
+    }
+    await tester.pumpWidget(StudioApp(studio: studio));
+    await waitFor(tester, find.text('Текущий дубль'));
+    await tester.enterText(find.byType(EditableText).last, 'Идём к маяку.');
+    await tester.pump();
+    await tester.tap(find.text('Сохранить текст').hitTestable());
+    await waitFor(tester, find.text('Текст сохранён · обновлено реплик: 2'));
+    expect(await duplicate.readAsString(), 'Идём к маяку.\n');
+  }, skip: cli.isEmpty);
+
+  testWidgets('у Piper можно выбрать русский голос для отдельного WAV', (
+    tester,
+  ) async {
+    final temp = await Directory.systemTemp.createTemp('studio-piper-');
+    final studio = Studio(
+      ['--cli=$cli', '--games=${p.join(temp.path, 'Games')}'],
+      supportDirectory: Directory(p.join(temp.path, 'settings')),
+      releaseClient: (dir) => TestRelease(dir, () => cli, () => 'v0.39.2'),
+    );
+    addTearDown(() async {
+      await studio.shutdown();
+      await temp.delete(recursive: true);
+    });
+    await studio.start();
+    await tester.pumpWidget(StudioApp(studio: studio));
+    await waitFor(tester, find.text('Один WAV').hitTestable());
+    await tester.tap(find.text('Один WAV').hitTestable().first);
+    await tester.pumpAndSettle();
+    await pick(tester, 'OmniVoice', 'Piper · русские голоса');
+    await pick(tester, 'Дмитрий', 'Ирина');
+    expect(find.text('Ирина').hitTestable(), findsOneWidget);
+    await pick(tester, 'Piper · русские голоса', 'MMS-TTS · русский');
+    expect(find.text('Ирина').hitTestable(), findsNothing);
+  }, skip: cli.isEmpty);
+
   testWidgets('масштаб меняет компоновку, работает из меню и сохраняется', (
     tester,
   ) async {
