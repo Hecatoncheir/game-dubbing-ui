@@ -60,9 +60,27 @@ jobs:
           sudo apt-get install -y --no-install-recommends libgtk-3-dev libgstreamer1.0-dev desktop-file-utils
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        if: matrix.platform != 'windows'
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
+
+      - name: Подготовить Flutter на Windows
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $manifest = Invoke-RestMethod 'https://storage.googleapis.com/flutter_infra_release/releases/releases_windows.json'
+          $archive = "stable/windows/flutter_windows_$env:FLUTTER_VERSION-stable.zip"
+          $sdk = $manifest.releases | Where-Object { $_.archive -eq $archive } | Select-Object -First 1
+          if (!$sdk -or !$sdk.sha256) { throw 'SDK Flutter отсутствует в официальном списке релизов' }
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter-windows.zip'
+          curl.exe --fail --retry 3 --silent --show-error --output $zip "https://storage.googleapis.com/flutter_infra_release/releases/$archive"
+          if ($LASTEXITCODE -ne 0) { throw 'Не удалось скачать SDK Flutter' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sdk.sha256) { throw 'Неверная сумма SHA-256 SDK' }
+          & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'Не удалось распаковать SDK Flutter' }
+          Remove-Item -LiteralPath $zip
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'flutter\bin')
 
       - name: Проверить Flutter-код
         if: matrix.platform == 'linux'
