@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: studio-${{ github.ref }}
+  group: studio-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.platform || 'release' }}
   cancel-in-progress: false
 
 env:
