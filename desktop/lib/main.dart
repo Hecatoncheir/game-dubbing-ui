@@ -4,6 +4,7 @@ import 'dart:ui' show AppExitResponse;
 import 'package:material_ui/material_ui.dart';
 
 import 'src/home.dart';
+import 'src/interface_scale.dart';
 import 'src/studio.dart';
 import 'src/theme.dart';
 
@@ -49,6 +50,8 @@ class _StudioAppState extends State<StudioApp> {
     locale: const Locale('ru'),
     supportedLocales: const [Locale('ru')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    builder: (context, child) =>
+        InterfaceScale(studio: widget.studio, child: child!),
     home: Home(studio: widget.studio),
   );
 }

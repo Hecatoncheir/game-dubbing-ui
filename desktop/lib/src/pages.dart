@@ -1,32 +1,14 @@
-import 'dart:async';
-
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_updates.dart';
 import 'audio.dart';
 import 'cli.dart';
-import 'editor.dart';
 import 'home.dart' show StudioView, characterLabel;
+import 'jobs.dart';
 import 'recording.dart';
 import 'studio.dart';
 import 'theme.dart';
-
-const stages = {
-  'build': 'Полная сборка',
-  'characters': 'Подготовить голоса',
-  'lora': 'Обучить LoRA',
-  'lora-upgrade': 'Улучшить готовую LoRA',
-  'text': 'Подготовить переводы',
-  'adapt': 'Подготовить текст дубля',
-  'stress': 'Расставить ударения',
-  'render_missing': 'Озвучить недостающие реплики',
-  'render_folders': 'Озвучить директории',
-  'redub_folder': 'Переозвучить директории',
-  'pack': 'Собрать архив',
-  'subtitles': 'Извлечь субтитры',
-  'compare': 'Запись проб',
-};
 
 Future<void> showCliSettings(BuildContext context, Studio studio) => showDialog(
   context: context,
@@ -574,177 +556,182 @@ class _ToolPageState extends State<ToolPage> {
   }
 }
 
-class _Jobs extends StatefulWidget {
+class _Jobs extends StatelessWidget {
   const _Jobs(this.studio, this.game);
   final Studio studio;
   final String game;
-  @override
-  State<_Jobs> createState() => _JobsState();
-}
-
-class _JobsState extends State<_Jobs> {
-  List<Json> jobs = [];
-  Timer? timer;
-  String? error;
-  bool loading = false;
-  @override
-  void initState() {
-    super.initState();
-    _refresh();
-  }
 
   @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _refresh() async {
-    if (widget.game.isEmpty || loading) return;
-    timer?.cancel();
-    loading = true;
-    try {
-      final result = await widget.studio.call('list_jobs', {
-        'game': widget.game,
-      });
-      if (!mounted) return;
-      setState(() {
-        jobs = rows(result['jobs']);
-        error = null;
-      });
-      if (jobs.any(activeJob)) {
-        timer = Timer(const Duration(seconds: 2), _refresh);
-      }
-    } catch (e) {
-      if (mounted) setState(() => error = '$e');
-    } finally {
-      loading = false;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      OutlinedButton.icon(
-        onPressed: widget.game.isEmpty ? null : _refresh,
-        icon: const Icon(Icons.refresh, size: 17),
-        label: const Text('Обновить'),
-      ),
-      const SizedBox(height: 9),
-      if (error != null) Text(error!, style: const TextStyle(color: red)),
-      if (jobs.isEmpty && error == null)
-        Text(
-          widget.game.isEmpty ? 'Выберите игру' : 'Заданий пока нет',
-          style: const TextStyle(color: muted),
-        ),
-      for (final job in jobs)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        stages[job['operation']] ?? string(job['operation']),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: studio.jobs,
+    builder: (context, _) {
+      final monitor = studio.jobs;
+      final active = monitor.active;
+      final local = monitor.local;
+      final history = monitor.history(game).where((job) => !activeJob(job));
+      final error = monitor.error(game);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: studio.connected ? monitor.refresh : null,
+              icon: const Icon(Icons.refresh, size: 17),
+              label: const Text('Обновить'),
+            ),
+          ),
+          const SizedBox(height: 9),
+          if (active.isNotEmpty || local.isNotEmpty) ...[
+            Text('В работе', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            for (final (game: profile, :status) in active)
+              _JobCard(studio, profile, status, showProfile: true),
+            for (final label in local)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Panel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        label,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
-                    ),
-                    Tag(
-                      jobState(job['state']),
-                      color: activeJob(job)
-                          ? orange
-                          : job['state'] == 'completed'
-                          ? aqua
-                          : muted,
-                    ),
-                    if (activeJob(job))
-                      TextButton(
-                        onPressed: () => _guard(context, () async {
-                          await widget.studio.call('stop_job', {
-                            'game': widget.game,
-                            'job': job['job'],
-                          });
-                          await _refresh();
-                        }),
-                        child: const Text('Остановить'),
-                      ),
-                  ],
-                ),
-                if (job['line_id'] != null) mono(string(job['line_id'])),
-                if (job['folders'] case final List folders)
-                  mono(folders.join(' · ')),
-                if (integer(job['total']) > 0) ...[
-                  const SizedBox(height: 5),
-                  LinearProgressIndicator(
-                    value: (integer(job['done']) / integer(job['total'])).clamp(
-                      0,
-                      1,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${job['stage'] ?? ''} · ${job['done']} / ${job['total']}',
-                  ),
-                ],
-                if (job['error'] != null)
-                  Text(
-                    string(job['error']),
-                    style: const TextStyle(color: red),
-                  ),
-                if (job['retries'] case final int retries when retries > 0)
-                  Text('Повторы: $retries · ${job['last_retry'] ?? ''}'),
-                if (job['recent'] case final List recent)
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    title: const Text('Последние действия'),
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: mono(recent.join('\n'), size: 11),
+                      const SizedBox(height: 5),
+                      const LinearProgressIndicator(
+                        semanticsLabel: 'Ход операции',
                       ),
                     ],
                   ),
-                if (activeJob(job))
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: () => _guard(context, () async {
-                        final status = await widget.studio.call('get_job', {
-                          'game': widget.game,
-                          'job': job['job'],
-                        });
-                        if (!context.mounted) return;
-                        final memory =
-                            'ОЗУ: ${status['ram_used_mib']} МиБ занято · ${status['ram_available_mib']} МиБ доступно';
-                        final video = status['gpu'] == null
-                            ? ''
-                            : '\n${status['gpu']}: ${status['vram_used_mib']} МиБ занято · ${status['vram_available_mib']} МиБ доступно';
-                        await showDialog(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            title: const Text('Память компьютера'),
-                            content: Text('$memory$video'),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(context),
-                                child: const Text('Закрыть'),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                      child: const Text('Память'),
-                    ),
-                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+          ],
+          if (error != null) Text(error, style: const TextStyle(color: red)),
+          if (active.isEmpty &&
+              local.isEmpty &&
+              history.isEmpty &&
+              error == null)
+            Text(
+              game.isEmpty ? 'Выберите игру' : 'Заданий пока нет',
+              style: const TextStyle(color: muted),
+            ),
+          if (history.isNotEmpty) ...[
+            Text(
+              'История · ${monitor.title(game)}',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 8),
+            for (final job in history) _JobCard(studio, game, job),
+          ],
+        ],
+      );
+    },
+  );
+}
+
+class _JobCard extends StatelessWidget {
+  const _JobCard(this.studio, this.game, this.job, {this.showProfile = false});
+  final Studio studio;
+  final String game;
+  final Json job;
+  final bool showProfile;
+
+  Future<void> _showMemory(BuildContext context) => _guard(context, () async {
+    final status = await studio.call('get_job', {
+      'game': game,
+      'job': job['job'],
+    });
+    if (!context.mounted) return;
+    final memory =
+        'ОЗУ: ${status['ram_used_mib']} МиБ занято · ${status['ram_available_mib']} МиБ доступно';
+    final video = status['gpu'] == null
+        ? ''
+        : '\n${status['gpu']}: ${status['vram_used_mib']} МиБ занято · ${status['vram_available_mib']} МиБ доступно';
+    await showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Память компьютера'),
+        content: Text('$memory$video'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Закрыть'),
+          ),
+        ],
+      ),
+    );
+  });
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  jobTitle(job),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              Tag(
+                jobState(job['state']),
+                color: switch (job['state']) {
+                  'completed' => aqua,
+                  'failed' || 'interrupted' => red,
+                  _ => activeJob(job) ? orange : muted,
+                },
+              ),
+              if (activeJob(job))
+                TextButton(
+                  onPressed: () => _guard(context, () async {
+                    await studio.call('stop_job', {
+                      'game': game,
+                      'job': job['job'],
+                    });
+                  }),
+                  child: const Text('Остановить'),
+                ),
+            ],
+          ),
+          if (showProfile)
+            Text(studio.jobs.title(game), style: const TextStyle(color: muted)),
+          if (job['line_id'] != null) mono(string(job['line_id'])),
+          if (job['folders'] case final List folders) mono(folders.join(' · ')),
+          JobProgress(job),
+          if (studio.jobs.error(game) case final String error when showProfile)
+            Text(error, style: const TextStyle(color: red)),
+          if (job['error'] != null)
+            Text(string(job['error']), style: const TextStyle(color: red)),
+          if (job['retries'] case final int retries when retries > 0)
+            Text('Повторы: $retries · ${job['last_retry'] ?? ''}'),
+          if (job['recent'] case final List recent)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Последние действия'),
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: mono(recent.join('\n'), size: 11),
+                ),
               ],
             ),
-          ),
-        ),
-    ],
+          if (activeJob(job))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => _showMemory(context),
+                child: const Text('Память'),
+              ),
+            ),
+        ],
+      ),
+    ),
   );
 }
 

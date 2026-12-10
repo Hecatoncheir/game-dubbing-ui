@@ -8,22 +8,31 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app_updates.dart';
 import 'cli.dart';
+import 'jobs.dart';
 import 'releases.dart';
 
 enum UpdatePhase { idle, checking, available, downloading, current, error }
 
 class Studio extends ChangeNotifier {
   Studio(this.arguments, {this.supportDirectory, this.releaseClient});
+  static const minScale = 70;
+  static const defaultScale = 100;
+  static const maxScale = 150;
+  static const scaleStep = 10;
+
   final List<String> arguments;
   final Directory? supportDirectory;
   final Releases Function(Directory)? releaseClient;
   late final Directory support;
   late final Releases _releases;
   AppUpdates? appUpdates;
+  late final jobs = StudioJobs(_listJobs);
   CliSession? _session;
   Release? _candidate;
   bool _closed = false;
   bool _editing = false;
+  int _interfaceScale = defaultScale;
+  Future<void> _pendingSave = Future.value();
   bool initialized = false;
   String games = '';
   String fallback = '';
@@ -42,6 +51,7 @@ class Studio extends ChangeNotifier {
   bool get busy =>
       update == UpdatePhase.checking || update == UpdatePhase.downloading;
   bool get canInstall => _candidate != null && !busy;
+  int get interfaceScale => _interfaceScale;
   File get _settings => File(p.join(support.path, 'settings.json'));
 
   Future<void> start() async {
@@ -68,6 +78,9 @@ class Studio extends ChangeNotifier {
           : fallback;
       engine = prefs['engine'] as String? ?? engine;
       device = prefs['device'] as String? ?? device;
+      final scale = prefs['interface_scale'];
+      if (scale is int) _interfaceScale = scale.clamp(minScale, maxScale);
+      _notify();
       await _save();
       await _connectInitial();
     } catch (error) {
@@ -93,7 +106,13 @@ class Studio extends ChangeNotifier {
     return jsonDecode(await _settings.readAsString()) as Json;
   }
 
-  Future<void> _save() async {
+  Future<void> _save() {
+    final next = _pendingSave.then((_) => _writeSettings());
+    _pendingSave = next.catchError((Object _) {});
+    return next;
+  }
+
+  Future<void> _writeSettings() async {
     final temporary = await support.createTemp('.settings-');
     final next = File(p.join(temporary.path, 'settings.json'));
     try {
@@ -104,6 +123,7 @@ class Studio extends ChangeNotifier {
           'preferred_cli': _preferred,
           'engine': engine,
           'device': device,
+          'interface_scale': interfaceScale,
         }),
         flush: true,
       );
@@ -199,12 +219,42 @@ class Studio extends ChangeNotifier {
     await _save();
   }
 
-  Future<Json> call(String name, [Json arguments = const {}]) {
+  Future<void> setInterfaceScale(int percent) async {
+    final next = percent.clamp(minScale, maxScale);
+    if (!initialized || _closed || next == interfaceScale) return;
+    _interfaceScale = next;
+    _notify();
+    await _save();
+  }
+
+  Future<Json> call(String name, [Json arguments = const {}]) async {
     final active = _session;
     if (active == null) {
-      return Future.error(CliError(cliError ?? 'CLI подключается'));
+      throw CliError(cliError ?? 'CLI подключается');
     }
-    return active.call(name, arguments);
+    final label = switch (name) {
+      'install_environment' => 'Подготовка окружения',
+      'prepare_game' => 'Подготовка профиля',
+      'prepare_steam_episode' when arguments['apply'] == true =>
+        'Импорт реплик Steam',
+      _ => null,
+    };
+    final result = await (label == null
+        ? active.call(name, arguments)
+        : jobs.track(label, () => active.call(name, arguments)));
+    if (const {'start_job', 'compare_takes', 'stop_job'}.contains(name)) {
+      unawaited(jobs.refresh());
+    }
+    return result;
+  }
+
+  Future<List<Json>> _listJobs(String game) async {
+    final active = _session;
+    if (active == null) throw const CliError('CLI подключается');
+    final result = await active.call('list_jobs', {
+      'game': game,
+    }, const Duration(seconds: 5));
+    return rows(result['jobs']);
   }
 
   Future<void> checkUpdates({bool automatic = false}) async {
@@ -297,16 +347,19 @@ class Studio extends ChangeNotifier {
   }) async {
     final active = _session;
     if (active == null) throw const CliError('Подключите CLI');
-    final result = await Process.run(active.path, [
-      '--tts=$engine',
-      if (device.isNotEmpty) '--device=$device',
-      input,
-      output,
-      '--text=$text',
-      if (english.isNotEmpty) '--english=$english',
-      if (previous != null) '--previous=$previous',
-      if (intonation.isNotEmpty) '--$intonation',
-    ], workingDirectory: p.dirname(active.path));
+    final result = await jobs.track(
+      'Озвучка отдельного WAV',
+      () => Process.run(active.path, [
+        '--tts=$engine',
+        if (device.isNotEmpty) '--device=$device',
+        input,
+        output,
+        '--text=$text',
+        if (english.isNotEmpty) '--english=$english',
+        if (previous != null) '--previous=$previous',
+        if (intonation.isNotEmpty) '--$intonation',
+      ], workingDirectory: p.dirname(active.path)),
+    );
     if (result.exitCode != 0) {
       final message = (result.stderr as String).trim();
       throw CliError(
@@ -322,6 +375,8 @@ class Studio extends ChangeNotifier {
   Future<void> shutdown() async {
     _closed = true;
     appUpdates?.stop();
+    jobs.stop();
     await _session?.close();
+    await _pendingSave;
   }
 }

@@ -7,6 +7,8 @@ import 'app_updates.dart';
 import 'audio.dart';
 import 'cli.dart';
 import 'editor.dart';
+import 'interface_scale.dart';
+import 'jobs.dart';
 import 'pages.dart';
 import 'studio.dart';
 import 'theme.dart';
@@ -79,9 +81,10 @@ class _HomeState extends State<Home> {
   bool get isLibrary => view == StudioView.lines || view == StudioView.review;
 
   Future<void> _loadGames([String? prefer]) async {
+    final connection = studio.generation;
     try {
       final result = await studio.call('list_games');
-      if (!mounted) return;
+      if (!mounted || connection != studio.generation) return;
       final data = rows(result['games']);
       final wanted = prefer ?? game;
       final id = data.any((item) => item['game'] == wanted)
@@ -90,6 +93,11 @@ class _HomeState extends State<Home> {
       setState(() {
         games = data;
         error = null;
+      });
+      studio.jobs.watch({
+        for (final item in data)
+          if (item['game'] case final String id when id.isNotEmpty)
+            id: string(item['title']).isEmpty ? id : string(item['title']),
       });
       if (id.isNotEmpty) {
         if (id == game) {
@@ -109,7 +117,9 @@ class _HomeState extends State<Home> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted && connection == studio.generation) {
+        setState(() => error = '$e');
+      }
     }
   }
 
@@ -263,6 +273,7 @@ class _HomeState extends State<Home> {
                       child: Column(
                         children: [
                           _topbar(narrow),
+                          _activeJobs(),
                           const Divider(height: 1),
                           Expanded(child: body),
                         ],
@@ -282,119 +293,130 @@ class _HomeState extends State<Home> {
     color: sidebar,
     child: Padding(
       padding: EdgeInsets.all(rail ? 7 : 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Container(
-                width: 35,
-                height: 35,
-                decoration: BoxDecoration(
-                  color: raised,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(
-                  Icons.graphic_eq_rounded,
-                  color: orange,
-                  size: 23,
-                ),
-              ),
-              if (!rail) ...[
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Студия озвучки',
-                        style: TextStyle(
-                          fontFamily: 'Nunito',
-                          fontWeight: FontWeight.w900,
-                          fontSize: 16,
-                        ),
-                      ),
-                      Text(
-                        'Game Dubbing',
-                        style: TextStyle(color: muted, fontSize: 11),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 26),
-          for (final section in StudioView.values)
-            _navButton(
-              section.label,
-              section.icon,
-              rail,
-              view == section,
-              () => _navigate(section),
-            ),
-          const SizedBox(height: 16),
-          if (!rail)
-            Row(
-              children: [
-                const Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(left: 7),
-                    child: Text(
-                      'ИГРЫ',
-                      style: TextStyle(
-                        color: muted,
-                        fontSize: 10,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Обновить игры',
-                  onPressed: studio.connected ? _loadGames : null,
-                  icon: const Icon(Icons.refresh, size: 16),
-                ),
-              ],
-            ),
-          Expanded(
-            child: ListView(
-              children: [
-                for (final item in games)
-                  _navButton(
-                    string(item['title']).isEmpty
-                        ? string(item['game'])
-                        : string(item['title']),
-                    Icons.inventory_2_outlined,
-                    rail,
-                    item['game'] == game,
-                    () => _pickGame(string(item['game'])),
-                  ),
-                _navButton(
-                  'Добавить игру',
-                  Icons.add_rounded,
-                  rail,
-                  false,
-                  () => _navigate(StudioView.steam),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 14),
-          _navButton(
-            studio.connected ? 'CLI подключён' : 'Подключение CLI',
-            studio.connected
-                ? Icons.check_circle_outline
-                : Icons.settings_outlined,
-            rail,
-            false,
-            () => showCliSettings(context, studio),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, region) =>
+            _navigationContent(rail, compact: region.maxHeight < 380),
       ),
     ),
   );
+
+  Widget _navigationContent(bool rail, {required bool compact}) {
+    final sections = <Widget>[
+      const SizedBox(height: 6),
+      Row(
+        children: [
+          Container(
+            width: 35,
+            height: 35,
+            decoration: BoxDecoration(
+              color: raised,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: const Icon(
+              Icons.graphic_eq_rounded,
+              color: orange,
+              size: 23,
+            ),
+          ),
+          if (!rail) ...[
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Студия озвучки',
+                    style: TextStyle(
+                      fontFamily: 'Nunito',
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                    ),
+                  ),
+                  Text(
+                    'Game Dubbing',
+                    style: TextStyle(color: muted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+      const SizedBox(height: 26),
+      for (final section in StudioView.values)
+        _navButton(
+          section.label,
+          section.icon,
+          rail,
+          view == section,
+          () => _navigate(section),
+        ),
+      const SizedBox(height: 16),
+      if (!rail)
+        Row(
+          children: [
+            const Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(left: 7),
+                child: Text(
+                  'ИГРЫ',
+                  style: TextStyle(
+                    color: muted,
+                    fontSize: 10,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Обновить игры',
+              onPressed: studio.connected ? _loadGames : null,
+              icon: const Icon(Icons.refresh, size: 16),
+            ),
+          ],
+        ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!compact) ...sections,
+        Expanded(
+          child: ListView(
+            children: [
+              if (compact) ...sections,
+              for (final item in games)
+                _navButton(
+                  string(item['title']).isEmpty
+                      ? string(item['game'])
+                      : string(item['title']),
+                  Icons.inventory_2_outlined,
+                  rail,
+                  item['game'] == game,
+                  () => _pickGame(string(item['game'])),
+                ),
+              _navButton(
+                'Добавить игру',
+                Icons.add_rounded,
+                rail,
+                false,
+                () => _navigate(StudioView.steam),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 14),
+        _navButton(
+          studio.connected ? 'CLI подключён' : 'Подключение CLI',
+          studio.connected
+              ? Icons.check_circle_outline
+              : Icons.settings_outlined,
+          rail,
+          false,
+          () => showCliSettings(context, studio),
+        ),
+      ],
+    );
+  }
 
   Widget _navButton(
     String label,
@@ -456,6 +478,7 @@ class _HomeState extends State<Home> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          InterfaceScaleMenu(studio),
           IconButton(
             tooltip: 'Версии и обновления',
             onPressed: () => showCliSettings(context, studio),
@@ -494,6 +517,80 @@ class _HomeState extends State<Home> {
       games.length > 1,
     );
     if (mounted && started == true) _navigate(StudioView.jobs);
+  }
+
+  Widget _activeJobs() => ListenableBuilder(
+    listenable: studio.jobs,
+    builder: (context, _) {
+      final active = studio.jobs.active;
+      final local = studio.jobs.local;
+      if (active.isEmpty && local.isEmpty) return const SizedBox.shrink();
+      final current = active.firstOrNull;
+      final status = current?.status;
+      final other = active.length + local.length - 1;
+      final title = current == null
+          ? local.first
+          : '${studio.jobs.title(current.game)} · ${jobTitle(current.status)}';
+      final detail = current == null ? 'В работе' : _jobDescription(current);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        child: Material(
+          color: panel,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            onTap: () => _navigate(StudioView.jobs),
+            borderRadius: BorderRadius.circular(8),
+            child: Tooltip(
+              message: 'Открыть задания',
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.monitor_heart_outlined,
+                          size: 15,
+                          color: orange,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            '$title · $detail',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        if (other > 0) Tag('Ещё $other'),
+                        const Icon(Icons.chevron_right, size: 17),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    LinearProgressIndicator(
+                      value: status == null ? null : jobProgress(status),
+                      semanticsLabel: 'Ход задания',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  String _jobDescription(ProfileJob job) {
+    if (studio.jobs.error(job.game) != null) {
+      return 'Статус временно недоступен';
+    }
+    final description = jobProgressText(job.status);
+    return description.isEmpty ? jobState(job.status['state']) : description;
   }
 
   Widget _libraryWorkspace(bool narrow) {
@@ -548,7 +645,17 @@ class _HomeState extends State<Home> {
     );
   }
 
-  Widget _library() {
+  Widget _library() => LayoutBuilder(
+    builder: (context, region) => SingleChildScrollView(
+      primary: false,
+      child: SizedBox(
+        height: region.maxHeight < 420 ? 420 : region.maxHeight,
+        child: _libraryContent(),
+      ),
+    ),
+  );
+
+  Widget _libraryContent() {
     final review = view == StudioView.review;
     final sections = (profile['folders'] as Json? ?? {}).keys.toList()..sort();
     final actors = (profile['characters'] as List? ?? []).cast<String>();

@@ -5,25 +5,13 @@ import 'package:flutter/services.dart';
 
 import 'audio.dart';
 import 'cli.dart';
+import 'jobs.dart';
 import 'home.dart' show characterLabel;
 import 'recording.dart';
 import 'studio.dart';
 import 'theme.dart';
 
 typedef Draft = ({String text, String engine, bool whisper});
-
-bool activeJob(Json? job) =>
-    const {'starting', 'running', 'stopping'}.contains(job?['state']);
-String jobState(Object? state) => switch (state) {
-  'starting' => 'Подготовка',
-  'running' => 'В работе',
-  'stopping' => 'Остановка',
-  'completed' => 'Завершено',
-  'stopped' || 'canceled' => 'Остановлено',
-  'interrupted' => 'Прервано',
-  'failed' => 'Ошибка',
-  _ => string(state),
-};
 
 class LineEditor extends StatefulWidget {
   const LineEditor({
@@ -590,13 +578,7 @@ class _LineEditorState extends State<LineEditor> {
               ),
           ],
         ),
-        if (integer(value['total']) > 0)
-          LinearProgressIndicator(
-            value: (integer(value['done']) / integer(value['total'])).clamp(
-              0,
-              1,
-            ),
-          ),
+        JobProgress(value),
         if (value['error'] != null)
           Text(string(value['error']), style: const TextStyle(color: red)),
       ],

@@ -109,11 +109,15 @@ class CliSession {
     }
   }
 
-  Future<Json> call(String name, [Json arguments = const {}]) async {
+  Future<Json> call(
+    String name, [
+    Json arguments = const {},
+    Duration? timeout,
+  ]) async {
     final result = await _request('tools/call', {
       'name': name,
       'arguments': arguments,
-    });
+    }, timeout: timeout);
     final content = rows(result['content']);
     final message = content.isNotEmpty ? string(content.first['text']) : '';
     if (result['isError'] == true) {
@@ -131,17 +135,25 @@ class CliSession {
     _process.stdin.writeln(jsonEncode({'jsonrpc': '2.0', ...message}));
   }
 
-  Future<Json> _request(String method, Json params) async {
+  Future<Json> _request(String method, Json params, {Duration? timeout}) async {
     if (_closing || _terminated.isCompleted) {
       throw const CliError('Соединение с CLI закрыто');
     }
     final id = ++_next;
     final result = Completer<Json>();
     _pending[id] = result;
+    final timer = timeout == null
+        ? null
+        : Timer(timeout, () {
+            if (!result.isCompleted) {
+              result.completeError(const CliError('CLI не ответил вовремя'));
+            }
+          });
     try {
       _send({'id': id, 'method': method, 'params': params});
       return await result.future;
     } finally {
+      timer?.cancel();
       _pending.remove(id);
     }
   }
