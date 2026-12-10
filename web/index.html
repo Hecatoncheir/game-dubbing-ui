@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru" data-view="library">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Студия озвучки</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#library" aria-label="Студия озвучки, к репликам">
+        <img src="/mark.svg" width="38" height="38" alt="">
+        <span><strong>Студия озвучки</strong><small>Game Dubbing</small></span>
+      </a>
+      <nav aria-label="Разделы" id="navigation"></nav>
+      <div class="projects">
+        <div class="section-label">ИГРЫ <button type="button" class="icon-button" id="refresh-games" title="Обновить список игр" aria-label="Обновить список игр"></button></div>
+        <div id="game-list"></div>
+        <button type="button" class="nav-button add-game" data-view="steam"><span data-icon="plus"></span><span>Добавить игру</span></button>
+      </div>
+      <div class="connection"><i id="connection-dot"></i><div><b id="connection-label">Подключение</b><small>Game Dubbing CLI</small></div></div>
+    </aside>
+    <main>
+      <header class="topbar">
+        <div class="breadcrumbs"><span data-icon="box"></span><span id="crumb-game">Игры</span><span data-icon="chevron-right"></span><b id="crumb-view">Реплики</b></div>
+        <div class="top-actions">
+          <button type="button" class="button subtle" id="shortcuts" aria-label="Горячие клавиши" title="Горячие клавиши"><span data-icon="keyboard"></span></button>
+          <button type="button" class="button primary" id="open-build" disabled><span data-icon="layers"></span><span>Сборка и этапы</span></button>
+        </div>
+      </header>
+      <div class="workspace" id="workspace">
+        <section class="library" id="library-view" aria-labelledby="library-title">
+          <div class="library-head">
+            <div class="title-row"><div><h1 id="library-title">Реплики</h1><p id="library-description">Найдите реплику, прослушайте и отредактируйте дубль.</p></div><div class="project-progress" id="project-progress"></div></div>
+            <div class="searchbar" id="searchbar">
+              <span data-icon="search"></span><input type="search" id="query" placeholder="Поиск по тексту или ID" aria-label="Поиск реплик" autocomplete="off">
+              <select id="search-scope" aria-label="Область поиска"><option value="all">Все тексты</option><option value="dub">Текст дубля</option></select>
+              <kbd>/</kbd>
+            </div>
+            <div class="filters" id="filters">
+              <label class="filter"><span data-icon="folder"></span><select id="episode" aria-label="Эпизод"><option value="">Все эпизоды</option></select></label>
+              <label class="filter" id="character-filter"><span data-icon="user"></span><select id="character" aria-label="Персонаж"><option value="">Все персонажи</option></select></label>
+              <label class="filter" id="status-filter"><span data-icon="filter"></span><select id="line-status" aria-label="Состояние реплики"><option value="">Любой статус</option><option value="dubbed">Озвученные</option></select></label>
+              <button type="button" class="icon-button" id="reset-filters" aria-label="Сбросить фильтры" title="Сбросить фильтры" hidden><span data-icon="close"></span></button>
+            </div>
+          </div>
+          <div class="listbox" id="listbox" aria-busy="true">
+            <div class="list-header"><span id="list-count">РЕПЛИКИ</span><span>СОСТОЯНИЕ</span></div>
+            <div id="line-list"></div>
+            <div class="pagination" id="pagination"></div>
+          </div>
+        </section>
+        <aside class="detail" id="detail" aria-label="Редактор реплики">
+          <div id="detail-body"></div>
+        </aside>
+      </div>
+      <section id="tool-view" class="tool-view" hidden></section>
+    </main>
+  </div>
+  <dialog id="modal"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
