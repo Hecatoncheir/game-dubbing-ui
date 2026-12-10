@@ -4,6 +4,12 @@ on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Платформа для проверки
+        type: choice
+        default: all
+        options: [all, linux, macos, windows]
 
 permissions:
   contents: read
@@ -18,21 +24,12 @@ env:
 jobs:
   build:
     name: Студия · ${{ matrix.platform }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ fromJSON('{"linux":"ubuntu-24.04","macos":"macos-15","windows":"windows-2025"}')[matrix.platform] }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux
-            runner: ubuntu-24.04
-            suffix: linux-x86_64.run
-          - platform: macos
-            runner: macos-15
-            suffix: macos-arm64.dmg
-          - platform: windows
-            runner: windows-2025
-            suffix: windows-x64.exe
+        platform: ${{ github.event_name == 'workflow_dispatch' && inputs.platform != 'all' && fromJSON(format('["{0}"]', inputs.platform)) || fromJSON('["linux","macos","windows"]') }}
     defaults:
       run:
         working-directory: desktop
@@ -44,13 +41,13 @@ jobs:
       - name: Определить версию комплекта
         shell: bash
         env:
-          PACKAGE_SUFFIX: ${{ matrix.suffix }}
+          PACKAGE_SUFFIX: ${{ fromJSON('{"linux":"linux-x86_64.run","macos":"macos-arm64.dmg","windows":"windows-x64.exe"}')[matrix.platform] }}
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
             version="${GITHUB_REF_NAME#v}"
           else
-            version="$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)(\+[0-9]+)?$/\1/p' pubspec.yaml)"
+            version="$(tr -d '\r' < pubspec.yaml | sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)(\+[0-9]+)?$/\1/p')"
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           fi
           printf 'STUDIO_VERSION=%s\nSTUDIO_ASSET=Game-Dubbing-Studio-v%s-%s\n' \
@@ -80,8 +77,10 @@ jobs:
           STUDIO_PLATFORM: ${{ matrix.platform }}
         run: |
           flutter pub get --enforce-lockfile
+          log=()
+          if [[ "$STUDIO_PLATFORM" == windows ]]; then log=(--verbose); fi
           flutter build "$STUDIO_PLATFORM" --release --no-pub \
-            --build-name="$STUDIO_VERSION" --build-number="$GITHUB_RUN_NUMBER"
+            --build-name="$STUDIO_VERSION" --build-number="$GITHUB_RUN_NUMBER" "${log[@]}"
 
       - name: Создать и проверить Linux .run
         if: matrix.platform == 'linux'
